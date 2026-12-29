@@ -1,0 +1,130 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-researchhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-researchhub_secret_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-researchhub}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-researchhub} -d ${POSTGRES_DB:-researchhub}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://researchhub:researchhub_secret_change_me@db:5432/researchhub}
+      SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-postgresql+psycopg://researchhub:researchhub_secret_change_me@db:5432/researchhub}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      OPENALEX_EMAIL: ${OPENALEX_EMAIL:-researcher@example.com}
+      SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
+      CROSSREF_MAILTO: ${CROSSREF_MAILTO:-researcher@example.com}
+      GROBID_URL: ${GROBID_URL:-http://grobid:8070}
+      LANGUAGETOOL_URL: ${LANGUAGETOOL_URL:-http://languagetool:8010}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A app.worker.celery_app worker --loglevel=info --concurrency=4
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://researchhub:researchhub_secret_change_me@db:5432/researchhub}
+      SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-postgresql+psycopg://researchhub:researchhub_secret_change_me@db:5432/researchhub}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      OPENALEX_EMAIL: ${OPENALEX_EMAIL:-researcher@example.com}
+      SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
+      CROSSREF_MAILTO: ${CROSSREF_MAILTO:-researcher@example.com}
+      GROBID_URL: ${GROBID_URL:-http://grobid:8070}
+      LANGUAGETOOL_URL: ${LANGUAGETOOL_URL:-http://languagetool:8010}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+  # Optional heavy services (only pulled/started with `docker compose --profile full up -d`)
+  grobid:
+    image: lfoppiano/grobid:0.8.0
+    profiles: ["full"]
+    restart: unless-stopped
+    ports:
+      - "8070:8070"
+
+  languagetool:
+    image: erikvl87/languagetool:latest
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      Java_Xms: 512m
+      Java_Xmx: 1g
+    ports:
+      - "8010:8010"
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:

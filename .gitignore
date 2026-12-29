@@ -1,0 +1,32 @@
+# Dependencies & virtual environments
+node_modules/
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Python caches & test artifacts
+__pycache__/
+*.py[cod]
+*.pyc
+.pytest_cache/
+
+# Build outputs
+dist/
+build/
+
+# Data, uploads & caches
+pgdata/
+redisdata/
+pdf_cache/
+uploads/
+*.sqlite
+*.db
+
+# Logs & OS files
+*.log
+.DS_Store
